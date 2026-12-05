@@ -963,13 +963,15 @@
     // Settings related to indent guides in the project panel.
     "indent_guides": {
       // When to show indent guides in the project panel.
-      // This setting can take two values:
+      // This setting can take three values:
       //
       // 1. Always show indent guides:
       //    "always"
       // 2. Never show indent guides:
       //    "never"
-      "show": "always",
+      // 3. Show indent guides only while the pointer is over the panel:
+      //    "on_hover"
+      "show": "on_hover",
     },
     // Sort order for entries in the project panel.
     // This setting can take three values:
@@ -1053,13 +1055,15 @@
     // Settings related to indent guides in the outline panel.
     "indent_guides": {
       // When to show indent guides in the outline panel.
-      // This setting can take two values:
+      // This setting can take three values:
       //
       // 1. Always show indent guides:
       //    "always"
       // 2. Never show indent guides:
       //    "never"
-      "show": "always",
+      // 3. Show indent guides only while the pointer is over the panel:
+      //    "on_hover"
+      "show": "on_hover",
     },
     // Scrollbar-related settings
     "scrollbar": {

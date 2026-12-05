@@ -1495,6 +1495,18 @@ pub enum DockSide {
 pub enum ShowIndentGuides {
     Always,
     Never,
+    /// Only while the pointer is over the panel.
+    OnHover,
+}
+
+impl ShowIndentGuides {
+    pub fn visible(self, hovered: bool) -> bool {
+        match self {
+            Self::Always => true,
+            Self::Never => false,
+            Self::OnHover => hovered,
+        }
+    }
 }
 
 #[with_fallible_options]

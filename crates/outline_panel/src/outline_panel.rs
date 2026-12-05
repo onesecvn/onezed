@@ -116,6 +116,8 @@ pub struct OutlinePanel {
     project: Entity<Project>,
     workspace: WeakEntity<Workspace>,
     active: bool,
+    /// Whether the pointer is over the panel, for `indent_guides.show: "on_hover"`.
+    hovered: bool,
     pinned: bool,
     scroll_handle: UniformListScrollHandle,
     rendered_entries_len: usize,
@@ -1251,6 +1253,7 @@ impl OutlinePanel {
             let mut outline_panel = Self {
                 mode: ItemsDisplayMode::Outline,
                 active: serialized.and_then(|s| s.active).unwrap_or(false),
+                hovered: false,
                 pinned: false,
                 workspace: workspace_handle,
                 project,
@@ -5727,7 +5730,8 @@ impl Render for OutlinePanel {
         let pinned = self.pinned;
         let settings = OutlinePanelSettings::get_global(cx);
         let indent_size = settings.indent_size;
-        let show_indent_guides = settings.indent_guides.show == ShowIndentGuides::Always;
+        let show_indent_guides = settings.indent_guides.show.visible(self.hovered);
+        let track_hover = settings.indent_guides.show == ShowIndentGuides::OnHover;
 
         let search_query = match &self.mode {
             ItemsDisplayMode::Search(search_query) => Some(search_query),
@@ -5738,6 +5742,14 @@ impl Render for OutlinePanel {
 
         v_flex()
             .id("outline-panel")
+            .when(track_hover, |this| {
+                this.on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+                    if this.hovered != *hovered {
+                        this.hovered = *hovered;
+                        cx.notify();
+                    }
+                }))
+            })
             .size_full()
             .overflow_hidden()
             .relative()
