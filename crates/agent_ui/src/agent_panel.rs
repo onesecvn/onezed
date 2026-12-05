@@ -5220,6 +5220,15 @@ impl Panel for AgentPanel {
         }))
     }
 
+    fn button_setting(&self, cx: &App) -> Option<workspace::PanelButtonSetting> {
+        Some(workspace::PanelButtonSetting {
+            visible: AgentSettings::get_global(cx).button,
+            write: |settings, visible| {
+                settings.agent.get_or_insert_default().button = Some(visible);
+            },
+        })
+    }
+
     fn is_zoomed(&self, _window: &Window, _cx: &App) -> bool {
         self.zoomed
     }

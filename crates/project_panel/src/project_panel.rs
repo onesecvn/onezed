@@ -8393,6 +8393,15 @@ impl Panel for ProjectPanel {
             settings.project_panel.get_or_insert_default().button = Some(false);
         }))
     }
+
+    fn button_setting(&self, cx: &App) -> Option<workspace::PanelButtonSetting> {
+        Some(workspace::PanelButtonSetting {
+            visible: ProjectPanelSettings::get_global(cx).button,
+            write: |settings, visible| {
+                settings.project_panel.get_or_insert_default().button = Some(visible);
+            },
+        })
+    }
 }
 
 impl ProjectPanel {

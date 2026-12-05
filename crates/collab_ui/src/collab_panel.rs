@@ -4010,6 +4010,15 @@ impl Panel for CollabPanel {
             settings.collaboration_panel.get_or_insert_default().button = Some(false);
         }))
     }
+
+    fn button_setting(&self, cx: &App) -> Option<workspace::PanelButtonSetting> {
+        Some(workspace::PanelButtonSetting {
+            visible: CollaborationPanelSettings::get_global(cx).button,
+            write: |settings, visible| {
+                settings.collaboration_panel.get_or_insert_default().button = Some(visible);
+            },
+        })
+    }
 }
 
 impl Focusable for CollabPanel {

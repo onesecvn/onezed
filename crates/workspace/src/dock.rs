@@ -1,6 +1,6 @@
 use crate::focus_follows_mouse::FocusFollowsMouse as _;
 use crate::persistence::model::DockData;
-use crate::status_bar::HideStatusItem;
+use crate::status_bar::{HideStatusItem, PanelButtonSetting};
 use crate::{ActivityBarSettings, DraggedDock, Event, ModalLayer, Pane, WorkspaceSettings};
 use crate::{Workspace, status_bar::StatusItemView};
 use anyhow::Context as _;
@@ -98,6 +98,11 @@ pub trait Panel: Focusable + EventEmitter<PanelEvent> + Render + Sized {
     fn hide_button_setting(&self, _: &App) -> Option<HideStatusItem> {
         None
     }
+    /// The panel's `button` setting, which the activity bar reads and writes to show or
+    /// hide the button. `None` if the panel has no such setting.
+    fn button_setting(&self, _: &App) -> Option<PanelButtonSetting> {
+        None
+    }
 }
 
 pub trait PanelHandle: Send + Sync {
@@ -130,6 +135,7 @@ pub trait PanelHandle: Send + Sync {
     fn activation_priority(&self, cx: &App) -> u32;
     fn enabled(&self, cx: &App) -> bool;
     fn hide_button_setting(&self, cx: &App) -> Option<HideStatusItem>;
+    fn button_setting(&self, cx: &App) -> Option<PanelButtonSetting>;
     fn move_to_next_position(&self, window: &mut Window, cx: &mut App) {
         let current_position = self.position(window, cx);
         let next_position = [
@@ -261,6 +267,10 @@ where
 
     fn hide_button_setting(&self, cx: &App) -> Option<HideStatusItem> {
         self.read(cx).hide_button_setting(cx)
+    }
+
+    fn button_setting(&self, cx: &App) -> Option<PanelButtonSetting> {
+        self.read(cx).button_setting(cx)
     }
 }
 

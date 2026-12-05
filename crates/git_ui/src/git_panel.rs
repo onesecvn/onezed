@@ -10470,6 +10470,15 @@ impl Panel for GitPanel {
             settings.git_panel.get_or_insert_default().button = Some(false);
         }))
     }
+
+    fn button_setting(&self, cx: &App) -> Option<workspace::PanelButtonSetting> {
+        Some(workspace::PanelButtonSetting {
+            visible: GitPanelSettings::get_global(cx).button,
+            write: |settings, visible| {
+                settings.git_panel.get_or_insert_default().button = Some(visible);
+            },
+        })
+    }
 }
 
 pub fn panel_editor_container(_window: &mut Window, cx: &mut App) -> Div {

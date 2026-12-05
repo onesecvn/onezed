@@ -3,11 +3,13 @@
 
 use crate::dock::{Dock, DockPosition, PanelHandle};
 use crate::pane::DeploySearch;
+use crate::status_bar::PanelButtonSetting;
 use crate::{ActivityBarSettings, Workspace};
 use db::kvp::KeyValueStore;
 use gpui::{
-    Action, Anchor, AnyElement, App, Context, Entity, FocusHandle, IntoElement, ParentElement,
-    Pixels, Render, SharedString, Styled, Subscription, Task, WeakEntity, Window, px, rems,
+    Action, Anchor, AnyElement, App, Context, DismissEvent, Entity, FocusHandle, Focusable,
+    IntoElement, MouseButton, MouseDownEvent, ParentElement, Pixels, Point, Render, SharedString,
+    Styled, Subscription, Task, WeakEntity, Window, anchored, deferred, px, rems,
 };
 use settings::{ActivityBarPosition, Settings as _, SettingsStore};
 use std::sync::Arc;
@@ -67,8 +69,43 @@ pub struct ActivityBar {
     left_dock: Entity<Dock>,
     right_dock: Entity<Dock>,
     order: Vec<String>,
+    /// The menu opened by right-clicking the empty part of the bar.
+    context_menu: Option<(Entity<ContextMenu>, Point<Pixels>, Subscription)>,
     _serialization: Task<()>,
     _subscriptions: Vec<Subscription>,
+}
+
+/// A menu entry that shows or hides one panel's button.
+#[derive(Clone)]
+pub struct ButtonToggle {
+    pub key: &'static str,
+    pub label: SharedString,
+    setting: PanelButtonSetting,
+}
+
+impl ButtonToggle {
+    pub fn visible(&self) -> bool {
+        self.setting.visible
+    }
+}
+
+/// Lists every panel button under a header, checked when shown, so hidden ones can come back.
+fn add_button_toggles(mut menu: ContextMenu, toggles: Vec<ButtonToggle>) -> ContextMenu {
+    if toggles.is_empty() {
+        return menu;
+    }
+    menu = menu.header("Activity Bar Buttons");
+    for toggle in toggles {
+        let setting = toggle.setting;
+        menu = menu.toggleable_entry(
+            toggle.label,
+            setting.visible,
+            IconPosition::Start,
+            None,
+            move |_, cx| setting.set(!setting.visible, cx),
+        );
+    }
+    menu
 }
 
 #[derive(Clone)]
@@ -162,12 +199,13 @@ fn activate(
     window.dispatch_action(action.boxed_clone(), cx);
 }
 
-/// The same right-click menu as the panel buttons of the status bar: dock
-/// position, flexible / fixed width, and hiding the button.
+/// The same right-click menu as the panel buttons of the status bar (dock
+/// position, flexible / fixed width, hiding the button), then every button of the bar.
 fn panel_context_menu(
     panel: Arc<dyn PanelHandle>,
     dock: Entity<Dock>,
     workspace: WeakEntity<Workspace>,
+    toggles: Vec<ButtonToggle>,
     window: &mut Window,
     cx: &mut App,
 ) -> Entity<ContextMenu> {
@@ -233,6 +271,9 @@ fn panel_context_menu(
         if let Some(hide) = panel_hide {
             menu = crate::status_bar::add_hide_button_entry(menu.separator(), hide);
         }
+        if !toggles.is_empty() {
+            menu = add_button_toggles(menu.separator(), toggles);
+        }
         menu
     })
 }
@@ -271,6 +312,7 @@ impl ActivityBar {
             left_dock,
             right_dock,
             order: DEFAULT_ORDER.iter().map(|key| key.to_string()).collect(),
+            context_menu: None,
             _serialization: Task::ready(()),
             _subscriptions: subscriptions,
         }
@@ -303,6 +345,64 @@ impl ActivityBar {
                 .unwrap_or(self.order.len())
         });
         entries
+    }
+
+    /// The panels whose button can be shown or hidden from the bar's menus, in bar order.
+    /// A panel hidden for another reason than its `button` setting (AI turned off, no
+    /// terminal) is left out, since checking it would not bring the button back.
+    pub fn button_toggles(&self, window: &Window, cx: &App) -> Vec<ButtonToggle> {
+        let mut toggles = Vec::new();
+        for dock in [&self.left_dock, &self.right_dock] {
+            for panel in dock.read(cx).panels() {
+                let Some(setting) = panel.button_setting(cx) else {
+                    continue;
+                };
+                if setting.visible && panel.icon(window, cx).is_none() {
+                    continue;
+                }
+                let label = panel
+                    .icon_tooltip(window, cx)
+                    .unwrap_or(panel.persistent_name());
+                toggles.push(ButtonToggle {
+                    key: panel.panel_key(),
+                    label: label.into(),
+                    setting,
+                });
+            }
+        }
+        toggles.sort_by_key(|toggle| {
+            self.order
+                .iter()
+                .position(|key| key == toggle.key)
+                .unwrap_or(self.order.len())
+        });
+        toggles
+    }
+
+    fn deploy_context_menu(
+        &mut self,
+        position: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let toggles = self.button_toggles(window, cx);
+        if toggles.is_empty() {
+            return;
+        }
+        let context_menu =
+            ContextMenu::build(window, cx, |menu, _, _| add_button_toggles(menu, toggles));
+        // As in `right_click_menu`: the deferred menu joins the dispatch tree only after it
+        // is drawn, and focusing it earlier lets the blur dismiss it at once.
+        let focus_handle = context_menu.focus_handle(cx);
+        window.on_next_frame(move |window, _| {
+            window.on_next_frame(move |window, cx| window.focus(&focus_handle, cx));
+        });
+        let subscription = cx.subscribe(&context_menu, |this, _, _: &DismissEvent, cx| {
+            this.context_menu.take();
+            cx.notify();
+        });
+        self.context_menu = Some((context_menu, position, subscription));
+        cx.notify();
     }
 
     pub fn entry_keys(&self, window: &Window, cx: &App) -> Vec<&'static str> {
@@ -437,27 +537,37 @@ impl ActivityBar {
                 })
         };
 
-        match entry {
+        let this = cx.weak_entity();
+        let toggles = move |window: &Window, cx: &App| {
+            this.upgrade()
+                .map(|bar| bar.read(cx).button_toggles(window, cx))
+                .unwrap_or_default()
+        };
+        let (menu_anchor, menu_attach) = menu_anchors(true, cx);
+        let menu = right_click_menu(SharedString::from(format!("activity-bar-{key}")));
+        let menu = match entry {
             ActivityBarEntry::Panel { dock, panel, .. } => {
                 let workspace = self.workspace.clone();
-                let (menu_anchor, menu_attach) = menu_anchors(true, cx);
-                right_click_menu(SharedString::from(format!("activity-bar-{key}")))
-                    .menu(move |window, cx| {
-                        panel_context_menu(
-                            panel.clone(),
-                            dock.clone(),
-                            workspace.clone(),
-                            window,
-                            cx,
-                        )
-                    })
-                    .anchor(menu_anchor)
-                    .attach(menu_attach)
-                    .trigger(move |is_menu_open, _window, _cx| draggable(is_menu_open))
-                    .into_any_element()
+                menu.menu(move |window, cx| {
+                    panel_context_menu(
+                        panel.clone(),
+                        dock.clone(),
+                        workspace.clone(),
+                        toggles(window, cx),
+                        window,
+                        cx,
+                    )
+                })
             }
-            ActivityBarEntry::Search => draggable(false).into_any_element(),
-        }
+            ActivityBarEntry::Search => menu.menu(move |window, cx| {
+                let toggles = toggles(window, cx);
+                ContextMenu::build(window, cx, |menu, _, _| add_button_toggles(menu, toggles))
+            }),
+        };
+        menu.anchor(menu_anchor)
+            .attach(menu_attach)
+            .trigger(move |is_menu_open, _window, _cx| draggable(is_menu_open))
+            .into_any_element()
     }
 
     fn render_manage_menu(&self, cx: &App) -> impl IntoElement {
@@ -520,8 +630,32 @@ impl Render for ActivityBar {
             })
             .border_color(colors.border)
             .children(buttons)
-            .child(div().flex_1())
+            .child(
+                div()
+                    .id("activity-bar-empty")
+                    .flex_1()
+                    .w_full()
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                            // Otherwise the workspace takes focus back and the menu closes.
+                            cx.stop_propagation();
+                            window.prevent_default();
+                            this.deploy_context_menu(event.position, window, cx);
+                        }),
+                    ),
+            )
             .child(self.render_manage_menu(cx))
+            .children(self.context_menu.as_ref().map(|(menu, position, _)| {
+                let (anchor, _) = menu_anchors(true, cx);
+                deferred(
+                    anchored()
+                        .position(*position)
+                        .anchor(anchor)
+                        .child(menu.clone()),
+                )
+                .with_priority(1)
+            }))
     }
 }
 
@@ -531,12 +665,24 @@ mod tests {
     use crate::MultiWorkspace;
     use crate::dock::{Panel, PanelEvent};
     use crate::tests::init_test;
-    use gpui::{EventEmitter, Focusable, TestAppContext, actions, div};
+    use gpui::{EventEmitter, Modifiers, TestAppContext, UpdateGlobal as _, actions, div, point};
     use project::{FakeFs, Project};
 
     actions!(activity_bar_test, [ToggleFirstPanel, ToggleSecondPanel]);
 
     const KEYS: [&str; 2] = ["OutlinePanel", "ProjectPanel"];
+
+    /// The second test panel follows `project_panel.button`; the first has no button setting.
+    fn button_shown(index: usize, cx: &App) -> bool {
+        index != 1
+            || cx
+                .global::<SettingsStore>()
+                .merged_settings()
+                .project_panel
+                .as_ref()
+                .and_then(|panel| panel.button)
+                .unwrap_or(true)
+    }
 
     struct IconPanel<const INDEX: usize> {
         focus_handle: FocusHandle,
@@ -579,8 +725,17 @@ mod tests {
             px(300.)
         }
 
-        fn icon(&self, _: &Window, _: &App) -> Option<IconName> {
-            Some(IconName::FileTree)
+        fn icon(&self, _: &Window, cx: &App) -> Option<IconName> {
+            button_shown(INDEX, cx).then_some(IconName::FileTree)
+        }
+
+        fn button_setting(&self, cx: &App) -> Option<PanelButtonSetting> {
+            (INDEX == 1).then(|| PanelButtonSetting {
+                visible: button_shown(INDEX, cx),
+                write: |settings, visible| {
+                    settings.project_panel.get_or_insert_default().button = Some(visible);
+                },
+            })
         }
 
         fn icon_tooltip(&self, _: &Window, _: &App) -> Option<&'static str> {
@@ -681,6 +836,91 @@ mod tests {
         assert_eq!(
             stored.as_deref(),
             Some(r#"["OutlinePanel","ProjectPanel","ProjectSearch"]"#)
+        );
+    }
+
+    #[gpui::test]
+    async fn test_hidden_button_stays_in_the_menu(cx: &mut TestAppContext) {
+        init_test(cx);
+        let fs = FakeFs::new(cx.executor());
+        let project = Project::test(fs, [], cx).await;
+        let (multi_workspace, cx) =
+            cx.add_window_view(|window, cx| MultiWorkspace::test_new(project, window, cx));
+        let workspace =
+            multi_workspace.read_with(cx, |multi_workspace, _| multi_workspace.workspace().clone());
+
+        workspace.update_in(cx, |workspace, window, cx| {
+            let outline_panel = cx.new(|cx| IconPanel::<0> {
+                focus_handle: cx.focus_handle(),
+            });
+            let project_panel = cx.new(|cx| IconPanel::<1> {
+                focus_handle: cx.focus_handle(),
+            });
+            workspace.add_panel(outline_panel, window, cx);
+            workspace.add_panel(project_panel, window, cx);
+        });
+        cx.run_until_parked();
+
+        let state = |cx: &mut gpui::VisualTestContext| {
+            workspace.update_in(cx, |workspace, window, cx| {
+                let activity_bar = workspace.activity_bar().read(cx);
+                let toggles = activity_bar
+                    .button_toggles(window, cx)
+                    .into_iter()
+                    .map(|toggle| (toggle.key, toggle.visible()))
+                    .collect::<Vec<_>>();
+                (activity_bar.entry_keys(window, cx), toggles)
+            })
+        };
+
+        assert_eq!(
+            state(cx),
+            (
+                vec!["ProjectPanel", SEARCH_KEY, "OutlinePanel"],
+                vec![("ProjectPanel", true)]
+            ),
+            "only panels with a button setting can be toggled"
+        );
+
+        cx.update(|_, cx| {
+            SettingsStore::update_global(cx, |store, cx| {
+                store
+                    .set_user_settings(r#"{ "project_panel": { "button": false } }"#, cx)
+                    .unwrap();
+            });
+        });
+        cx.run_until_parked();
+        assert_eq!(
+            state(cx),
+            (
+                vec![SEARCH_KEY, "OutlinePanel"],
+                vec![("ProjectPanel", false)]
+            ),
+            "a hidden button leaves the bar but stays in the menu, unchecked"
+        );
+
+        let empty_area = point(px(20.), px(600.));
+        cx.simulate_mouse_down(empty_area, MouseButton::Right, Modifiers::none());
+        cx.simulate_mouse_up(empty_area, MouseButton::Right, Modifiers::none());
+        cx.run_until_parked();
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+        let menu_open = workspace.update_in(cx, |workspace, _, cx| {
+            workspace.activity_bar().read(cx).context_menu.is_some()
+        });
+        assert!(
+            menu_open,
+            "right-clicking the empty part of the bar opens the menu, and it stays open"
+        );
+
+        let toggle = workspace.update_in(cx, |workspace, window, cx| {
+            workspace.activity_bar().read(cx).button_toggles(window, cx)[0].clone()
+        });
+        let mut content = settings::SettingsContent::default();
+        (toggle.setting.write)(&mut content, true);
+        assert_eq!(
+            content.project_panel.and_then(|panel| panel.button),
+            Some(true)
         );
     }
 }

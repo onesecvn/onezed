@@ -39,6 +39,22 @@ impl HideStatusItem {
     }
 }
 
+/// A panel's `button` setting, so its button can be shown again after "Hide Button".
+#[derive(Clone, Copy)]
+pub struct PanelButtonSetting {
+    pub visible: bool,
+    pub write: fn(&mut SettingsContent, bool),
+}
+
+impl PanelButtonSetting {
+    /// Persists the visibility by updating the user settings file.
+    pub fn set(self, visible: bool, cx: &App) {
+        let write = self.write;
+        let fs = <dyn fs::Fs>::global(cx);
+        update_settings_file(fs, cx, move |settings, _cx| write(settings, visible));
+    }
+}
+
 pub trait StatusItemView: Render {
     /// Event callback that is triggered when the active pane item changes.
     fn set_active_pane_item(

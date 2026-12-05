@@ -5709,6 +5709,15 @@ impl Panel for OutlinePanel {
             settings.outline_panel.get_or_insert_default().button = Some(false);
         }))
     }
+
+    fn button_setting(&self, cx: &App) -> Option<workspace::PanelButtonSetting> {
+        Some(workspace::PanelButtonSetting {
+            visible: OutlinePanelSettings::get_global(cx).button,
+            write: |settings, visible| {
+                settings.outline_panel.get_or_insert_default().button = Some(visible);
+            },
+        })
+    }
 }
 
 impl Focusable for OutlinePanel {

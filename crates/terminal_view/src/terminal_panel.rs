@@ -1830,6 +1830,15 @@ impl Panel for TerminalPanel {
             settings.terminal.get_or_insert_default().button = Some(false);
         }))
     }
+
+    fn button_setting(&self, cx: &App) -> Option<workspace::PanelButtonSetting> {
+        Some(workspace::PanelButtonSetting {
+            visible: TerminalSettings::get_global(cx).button,
+            write: |settings, visible| {
+                settings.terminal.get_or_insert_default().button = Some(visible);
+            },
+        })
+    }
 }
 
 struct TerminalProvider(Entity<TerminalPanel>);

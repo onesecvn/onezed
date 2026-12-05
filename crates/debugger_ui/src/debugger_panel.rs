@@ -1592,6 +1592,15 @@ impl Panel for DebugPanel {
         }))
     }
 
+    fn button_setting(&self, cx: &App) -> Option<workspace::PanelButtonSetting> {
+        Some(workspace::PanelButtonSetting {
+            visible: DebuggerSettings::get_global(cx).button,
+            write: |settings, visible| {
+                settings.debugger.get_or_insert_default().button = Some(visible);
+            },
+        })
+    }
+
     fn set_active(&mut self, _: bool, _: &mut Window, _: &mut Context<Self>) {}
 
     fn is_zoomed(&self, _window: &Window, _cx: &App) -> bool {
