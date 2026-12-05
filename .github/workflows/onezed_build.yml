@@ -1,0 +1,109 @@
+# Builds OneZed for macOS, Linux and Windows on GitHub-hosted runners, with the
+# same release profile as official Zed builds (LTO on). A tag `onezed-v*`
+# also publishes the bundles as a GitHub release.
+name: onezed_build
+on:
+  workflow_dispatch:
+  push:
+    branches:
+    - onezed
+    tags:
+    - onezed-v*
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  RUST_BACKTRACE: '1'
+jobs:
+  bundle_mac_aarch64:
+    runs-on: macos-26
+    timeout-minutes: 360
+    steps:
+    - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+    - name: Free disk space
+      run: sudo rm -rf "${ANDROID_HOME:-/nonexistent}" /usr/local/share/dotnet ~/.dotnet
+    - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e
+      with:
+        node-version: '24'
+        package-manager-cache: false
+    - uses: Swatinem/rust-cache@v2
+      with:
+        key: bundle-mac-aarch64
+    # Xcode 26 no longer ships the Metal compiler that gpui needs.
+    - name: Install Metal toolchain
+      run: xcodebuild -downloadComponent MetalToolchain
+    - name: Bundle
+      run: ./script/bundle-mac aarch64-apple-darwin
+    - name: Rename bundle
+      run: mv target/aarch64-apple-darwin/release/Zed-aarch64.dmg target/OneZed-macos-aarch64.dmg
+    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      with:
+        name: OneZed-macos-aarch64.dmg
+        path: target/OneZed-macos-aarch64.dmg
+        if-no-files-found: error
+  bundle_linux_x86_64:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    env:
+      CC: clang-18
+      CXX: clang++-18
+      LLD: /usr/bin/ld.lld-18
+    steps:
+    - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+    - name: Free disk space
+      run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+    - name: Install dependencies
+      run: ./script/linux
+    - name: Download WASI SDK
+      run: ./script/download-wasi-sdk
+    - uses: Swatinem/rust-cache@v2
+      with:
+        key: bundle-linux-x86_64
+    - name: Bundle
+      run: ./script/bundle-linux --skip-sentry
+    - name: Rename bundle
+      run: mv target/release/zed-linux-x86_64.tar.gz target/OneZed-linux-x86_64.tar.gz
+    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      with:
+        name: OneZed-linux-x86_64.tar.gz
+        path: target/OneZed-linux-x86_64.tar.gz
+        if-no-files-found: error
+  bundle_windows_x86_64:
+    # windows-2025 has no Inno Setup in PATH, which the installer step needs.
+    runs-on: windows-2022
+    timeout-minutes: 360
+    steps:
+    - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+    - uses: Swatinem/rust-cache@v2
+      with:
+        key: bundle-windows-x86_64
+    - name: Bundle
+      run: script/bundle-windows.ps1 -Architecture x86_64
+      shell: pwsh
+    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      with:
+        name: OneZed-windows-x86_64.exe
+        path: target/OneZed-x86_64.exe
+        if-no-files-found: error
+  publish_release:
+    if: startsWith(github.ref, 'refs/tags/onezed-v')
+    needs:
+    - bundle_mac_aarch64
+    - bundle_linux_x86_64
+    - bundle_windows_x86_64
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+    # Each artifact lands in its own folder: dist/<artifact name>/<file>.
+    - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+      with:
+        path: dist
+    - name: Publish release
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: gh release create "$GITHUB_REF_NAME" dist/*/* --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes
