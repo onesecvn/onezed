@@ -309,7 +309,7 @@ function BuildInstaller {
             $appMutex = "OneZed-Instance-Mutex"
             $appExeName = "Zed"
             $regValueName = "OneZed"
-            $appUserId = "Redpicsel.OneZed"
+            $appUserId = "OneSec.OneZed"
             $appShellNameShort = "One&Zed"
             $appAppxFullName = "ZedIndustries.Zed.Dev_1.0.0.0_neutral__japxn1gcva8rg"
         }

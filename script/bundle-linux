@@ -229,7 +229,7 @@ elif [[ "$channel" == "nightly" ]]; then
   APP_ID="dev.zed.Zed-Nightly"
 elif [[ "$channel" == "dev" ]]; then
   export APP_NAME="OneZed"
-  APP_ID="io.github.redpicsel.OneZed"
+  APP_ID="vn.onesec.OneZed"
 else
   export APP_NAME="Zed"
   APP_ID="dev.zed.Zed"
