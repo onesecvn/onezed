@@ -1,4 +1,5 @@
 pub mod active_file_name;
+pub mod activity_bar;
 pub mod dock;
 pub mod history_manager;
 pub mod invalid_item_view;
@@ -119,6 +120,7 @@ use settings::{
     update_settings_file,
 };
 
+use activity_bar::ActivityBar;
 use sqlez::{
     bindable::{Bind, Column, StaticColumnCount},
     statement::Statement,
@@ -159,9 +161,9 @@ use util::{
 };
 use uuid::Uuid;
 pub use workspace_settings::{
-    AccessibleMode, AutosaveSetting, BottomDockLayout, EncodingDisplayOptions, FocusFollowsMouse,
-    RestoreOnStartupBehavior, StatusBarSettings, TabBarSettings, WorkspaceSettings,
-    closing_last_window_quits_app, observe_accessible_mode,
+    AccessibleMode, ActivityBarSettings, AutosaveSetting, BottomDockLayout, EncodingDisplayOptions,
+    FocusFollowsMouse, RestoreOnStartupBehavior, StatusBarSettings, TabBarSettings,
+    WorkspaceSettings, closing_last_window_quits_app, observe_accessible_mode,
 };
 use zed_actions::{Spawn, auto_update::Check, feedback::FileBugReport, theme::ToggleMode};
 
@@ -1714,6 +1716,7 @@ pub struct Workspace {
     last_active_center_pane: Option<WeakEntity<Pane>>,
     last_active_view_id: Option<proto::ViewId>,
     status_bar: Entity<StatusBar>,
+    activity_bar: Entity<ActivityBar>,
     pub(crate) modal_layer: Entity<ModalLayer>,
     toast_layer: Entity<ToastLayer>,
     titlebar_item: Option<AnyView>,
@@ -2110,6 +2113,17 @@ impl Workspace {
         let left_dock_buttons = cx.new(|cx| PanelButtons::new(left_dock.clone(), cx));
         let bottom_dock_buttons = cx.new(|cx| PanelButtons::new(bottom_dock.clone(), cx));
         let right_dock_buttons = cx.new(|cx| PanelButtons::new(right_dock.clone(), cx));
+        let activity_bar = cx.new(|cx| {
+            ActivityBar::new(
+                weak_handle.clone(),
+                left_dock.clone(),
+                right_dock.clone(),
+                cx,
+            )
+        });
+        // Whether and where the activity bar shows is read during render.
+        cx.observe_global::<SettingsStore>(|_, cx| cx.notify())
+            .detach();
         let multi_workspace = window
             .root::<MultiWorkspace>()
             .flatten()
@@ -2232,6 +2246,7 @@ impl Workspace {
             last_active_center_pane: Some(center_pane.downgrade()),
             last_active_view_id: None,
             status_bar,
+            activity_bar,
             modal_layer,
             toast_layer,
             titlebar_item: None,
@@ -3002,6 +3017,30 @@ impl Workspace {
 
     pub fn status_bar(&self) -> &Entity<StatusBar> {
         &self.status_bar
+    }
+
+    pub fn activity_bar(&self) -> &Entity<ActivityBar> {
+        &self.activity_bar
+    }
+
+    fn activity_bar_side(&self, cx: &App) -> Option<settings::ActivityBarPosition> {
+        let settings = ActivityBarSettings::get_global(cx);
+        settings.show.then_some(settings.position)
+    }
+
+    /// The width the activity bar takes on `side`: a dock resized from that side
+    /// ends that much short of the pointer otherwise.
+    fn activity_bar_width_on(
+        &self,
+        side: settings::ActivityBarPosition,
+        window: &Window,
+        cx: &App,
+    ) -> Pixels {
+        if self.activity_bar_side(cx) == Some(side) {
+            activity_bar::bar_width(window)
+        } else {
+            Pixels::ZERO
+        }
     }
 
     pub fn set_sidebar_focus_handle(&mut self, handle: Option<FocusHandle>) {
@@ -10431,7 +10470,12 @@ impl Render for Workspace {
                                                 DockPosition::Left => {
                                                     workspace.resize_left_dock(
                                                         e.event.position.x
-                                                            - workspace.bounds.left(),
+                                                            - workspace.bounds.left()
+                                                            - workspace.activity_bar_width_on(
+                                                                settings::ActivityBarPosition::Left,
+                                                                window,
+                                                                cx,
+                                                            ),
                                                         window,
                                                         cx,
                                                     );
@@ -10439,7 +10483,12 @@ impl Render for Workspace {
                                                 DockPosition::Right => {
                                                     workspace.resize_right_dock(
                                                         workspace.bounds.right()
-                                                            - e.event.position.x,
+                                                            - e.event.position.x
+                                                            - workspace.activity_bar_width_on(
+                                                                settings::ActivityBarPosition::Right,
+                                                                window,
+                                                                cx,
+                                                            ),
                                                         window,
                                                         cx,
                                                     );
@@ -10458,7 +10507,25 @@ impl Render for Workspace {
                                     },
                                 ))
                             })
-                            .child({
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_1()
+                                    .w_full()
+                                    .min_h_0()
+                                    .overflow_hidden()
+                                    .when(
+                                        self.activity_bar_side(cx)
+                                            == Some(settings::ActivityBarPosition::Left),
+                                        |this| this.child(self.activity_bar.clone()),
+                                    )
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .flex_col()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .child({
                                 match bottom_dock_layout {
                                     BottomDockLayout::Full => div()
                                         .flex()
@@ -10699,7 +10766,14 @@ impl Render for Workspace {
                                             cx,
                                         )),
                                 }
-                            })
+                                            }),
+                                    )
+                                    .when(
+                                        self.activity_bar_side(cx)
+                                            == Some(settings::ActivityBarPosition::Right),
+                                        |this| this.child(self.activity_bar.clone()),
+                                    ),
+                            )
                             .children(self.zoomed.as_ref().and_then(|view| {
                                 let zoomed_view = view.upgrade()?;
                                 let zoomed_element = match zoomed_paddings {

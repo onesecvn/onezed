@@ -2081,6 +2081,15 @@
     // 2. hour24
     "hour_format": "hour12",
   },
+  // Activity bar-related settings.
+  "activity_bar": {
+    // Whether to show the activity bar: a vertical bar with one button per
+    // left or right dock panel, like the activity bar in VS Code. The status
+    // bar then only keeps the buttons of the bottom dock.
+    "show": true,
+    // Which side of the window the activity bar is on: "left" or "right".
+    "position": "left",
+  },
   // Status bar-related settings.
   "status_bar": {
     // Whether to show the status bar.
