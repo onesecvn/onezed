@@ -13,12 +13,15 @@
   // - "system": Use the theme that corresponds to the system's appearance
   // - "light": Use the theme indicated by the "light" field
   // - "dark": Use the theme indicated by the "dark" field
+  // VSCode Dark Modern and Material Icon Theme come from extensions that
+  // "auto_install_extensions" installs on first launch; until then the
+  // bundled One Dark and Zed (Default) icons are used.
   "theme": {
-    "mode": "system",
+    "mode": "dark",
     "light": "One Light",
-    "dark": "One Dark",
+    "dark": "VSCode Dark Modern",
   },
-  "icon_theme": "Zed (Default)",
+  "icon_theme": "Material Icon Theme",
   // The name of a base set of key bindings to use.
   // This setting can take the following values:
   //
@@ -2416,6 +2419,8 @@
   // and change the value to `false`.
   "auto_install_extensions": {
     "html": true,
+    "material-icon-theme": true,
+    "vscode-dark-modern": true,
   },
   // Whether to suggest installing extensions based on the files you open.
   "suggest_extensions": true,
