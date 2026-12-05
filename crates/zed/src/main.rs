@@ -1220,7 +1220,8 @@ struct RequestedProject {
 
 impl RequestedProject {
     async fn new(fs: &dyn Fs, db: &workspace::WorkspaceDb, requested: &RequestedPaths) -> Self {
-        let paths = derive_paths_with_position(fs, &requested.paths)
+        let paths = derive_paths_with_position(fs, &requested.paths).await;
+        let paths = workspace::code_workspace::expand_workspace_files_with_position(fs, paths)
             .await
             .into_iter()
             .map(|path| path.path)
@@ -1756,6 +1757,12 @@ fn handle_open_request(request: OpenRequest, app_state: Arc<AppState>, cx: &mut 
         task = Some(cx.spawn(async move |cx| {
             let paths_with_position =
                 derive_paths_with_position(app_state.fs.as_ref(), request.open_paths).await;
+            let paths_with_position =
+                workspace::code_workspace::expand_workspace_files_with_position(
+                    app_state.fs.as_ref(),
+                    paths_with_position,
+                )
+                .await;
             let (_window, results) = open_paths_with_positions(
                 &paths_with_position,
                 &request.diff_paths,

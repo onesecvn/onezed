@@ -1013,6 +1013,11 @@ async fn open_local_workspace(
 
     let paths_with_position =
         derive_paths_with_position(app_state.fs.as_ref(), workspace_paths).await;
+    let paths_with_position = workspace::code_workspace::expand_workspace_files_with_position(
+        app_state.fs.as_ref(),
+        paths_with_position,
+    )
+    .await;
 
     let (workspace, items) = match open_paths_with_positions(
         &paths_with_position,
@@ -1938,6 +1943,62 @@ mod tests {
         .await;
 
         assert_eq!(cx.windows().len(), 2);
+    }
+
+    #[gpui::test]
+    async fn test_open_code_workspace_file_opens_its_folders(cx: &mut TestAppContext) {
+        let app_state = init_test(cx);
+
+        app_state
+            .fs
+            .as_fake()
+            .insert_tree(
+                path!("/root"),
+                json!({
+                    "app": {
+                        "app.code-workspace": r#"{
+                            // VS Code writes comments and trailing commas here
+                            "folders": [
+                                { "path": "frontend" },
+                                { "path": "../shared" },
+                            ],
+                        }"#,
+                        "frontend": { "index.ts": "" },
+                    },
+                    "shared": { "lib.ts": "" },
+                }),
+            )
+            .await;
+
+        open_workspace_file(
+            path!("/root/app/app.code-workspace"),
+            <_>::default(),
+            app_state.clone(),
+            cx,
+        )
+        .await;
+
+        assert_eq!(cx.windows().len(), 1);
+        let multi_workspace = cx.windows()[0].downcast::<MultiWorkspace>().unwrap();
+        multi_workspace
+            .update(cx, |multi_workspace, _, cx| {
+                let workspace = multi_workspace.workspace().read(cx);
+                assert_eq!(workspace.items(cx).count(), 0);
+                let roots = workspace
+                    .project()
+                    .read(cx)
+                    .visible_worktrees(cx)
+                    .map(|worktree| worktree.read(cx).abs_path().to_path_buf())
+                    .collect::<Vec<_>>();
+                assert_eq!(
+                    roots,
+                    vec![
+                        PathBuf::from(path!("/root/app/frontend")),
+                        PathBuf::from(path!("/root/shared")),
+                    ]
+                );
+            })
+            .unwrap();
     }
 
     #[gpui::test]

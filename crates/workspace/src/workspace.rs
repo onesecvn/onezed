@@ -1,5 +1,6 @@
 pub mod active_file_name;
 pub mod activity_bar;
+pub mod code_workspace;
 pub mod dock;
 pub mod history_manager;
 pub mod invalid_item_view;
@@ -974,6 +975,7 @@ pub fn prompt_for_open_path_and_open(
         else {
             return;
         };
+        let paths = code_workspace::expand_workspace_files(app_state.fs.as_ref(), paths).await;
         if !open_in_new_window {
             let is_local = workspace
                 .read_with(cx, |workspace, cx| workspace.project().read(cx).is_local())
