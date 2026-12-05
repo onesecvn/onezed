@@ -6,7 +6,7 @@ use gpui::{
 use language::LanguageRegistry;
 use std::sync::Arc;
 use ui::prelude::*;
-use ui::{h_flex, v_flex};
+use ui::{Tab, h_flex, v_flex};
 
 pub struct PaneSearchBarCallbacks {
     pub setup_search_bar:
@@ -115,19 +115,26 @@ impl Render for Toolbar {
 
         let has_left_items = self.left_items().count() > 0;
         let has_right_items = self.right_items().count() > 0;
+        let has_primary_row = has_left_items || has_right_items;
+        let has_secondary_items = self.secondary_items().next().is_some();
+        // With the bottom border, the primary row is as tall as the tab bar.
+        let row_height = Tab::content_height(cx);
 
         v_flex()
             .group("toolbar")
             .relative()
-            .py(DynamicSpacing::Base06.rems(cx))
             .px(DynamicSpacing::Base08.rems(cx))
-            .when(has_left_items || has_right_items, |this| {
+            .when(!has_primary_row, |this| {
+                this.py(DynamicSpacing::Base06.rems(cx))
+            })
+            .when(has_primary_row && has_secondary_items, |this| {
                 this.gap(DynamicSpacing::Base06.rems(cx))
+                    .pb(DynamicSpacing::Base06.rems(cx))
             })
             .border_b_1()
             .border_color(cx.theme().colors().border_variant)
             .bg(cx.theme().colors().toolbar_background)
-            .when(has_left_items || has_right_items, |this| {
+            .when(has_primary_row, |this| {
                 this.child(
                     h_flex()
                         .items_start()
@@ -136,7 +143,7 @@ impl Render for Toolbar {
                         .when(has_left_items, |this| {
                             this.child(
                                 h_flex()
-                                    .min_h_8()
+                                    .min_h(row_height)
                                     .flex_auto()
                                     .justify_start()
                                     .overflow_x_hidden()
@@ -146,7 +153,7 @@ impl Render for Toolbar {
                         .when(has_right_items, |this| {
                             this.child(
                                 h_flex()
-                                    .h_8()
+                                    .h(row_height)
                                     .flex_row_reverse()
                                     .when(has_left_items, |this| this.flex_none())
                                     .justify_end()

@@ -605,6 +605,8 @@
   "toolbar": {
     // Whether to show breadcrumbs.
     "breadcrumbs": true,
+    // The font size of the breadcrumbs (the file path), in pixels.
+    "breadcrumbs_font_size": 13,
     // Whether to show quick action buttons.
     "quick_actions": true,
     // Whether to show the Selections menu in the editor toolbar.

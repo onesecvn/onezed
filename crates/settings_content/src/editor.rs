@@ -7,7 +7,8 @@ use serde::{Deserialize, Serialize};
 use settings_macros::{MergeFrom, with_fallible_options};
 
 use crate::{
-    DelayMs, DiagnosticSeverityContent, ShowScrollbar, serialize_f32_with_two_decimal_places,
+    DelayMs, DiagnosticSeverityContent, FontSize, ShowScrollbar,
+    serialize_f32_with_two_decimal_places,
 };
 
 #[with_fallible_options]
@@ -377,12 +378,16 @@ pub struct CursorAnimationSettingsContent {
 
 // Toolbar related settings
 #[with_fallible_options]
-#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema, MergeFrom, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema, MergeFrom, PartialEq)]
 pub struct ToolbarContent {
     /// Whether to display breadcrumbs in the editor toolbar.
     ///
     /// Default: true
     pub breadcrumbs: Option<bool>,
+    /// The font size of the breadcrumbs (the file path) in the editor toolbar, in pixels.
+    ///
+    /// Default: 13
+    pub breadcrumbs_font_size: Option<FontSize>,
     /// Whether to display quick action buttons in the editor toolbar.
     ///
     /// Default: true

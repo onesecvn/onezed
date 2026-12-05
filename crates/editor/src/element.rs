@@ -7222,6 +7222,11 @@ pub fn render_breadcrumb_text(
         );
     }
 
+    // Only the toolbar path has its own size; multibuffer headers keep the UI size.
+    let font_size =
+        (!multibuffer_header).then(|| EditorSettings::get_global(cx).toolbar.breadcrumbs_font_size);
+    let rem_size = window.rem_size();
+
     let highlighted_segments = segments.into_iter().enumerate().map(|(index, segment)| {
         let mut text_style = window.text_style();
         if let Some(font) = &breadcrumb_font {
@@ -7246,11 +7251,20 @@ pub fn render_breadcrumb_text(
     });
 
     let breadcrumbs = Itertools::intersperse_with(highlighted_segments, || {
-        Label::new("›").color(Color::Placeholder).into_any_element()
+        Label::new("›")
+            .color(Color::Placeholder)
+            .when_some(font_size, |label, font_size| {
+                label.size(LabelSize::Custom(gpui::rems(
+                    f32::from(font_size) / f32::from(rem_size),
+                )))
+            })
+            .into_any_element()
     });
 
+    // Styled text takes its size from the element, not from the runs' text style.
     let breadcrumbs_stack = h_flex()
         .gap_1()
+        .when_some(font_size, |this, font_size| this.text_size(font_size))
         .when(multibuffer_header, |this| {
             this.pl_2()
                 .border_l_1()
