@@ -1023,6 +1023,14 @@
       "on_drop": true,
     },
   },
+  "search_panel": {
+    // Whether to show the search panel button in the activity bar.
+    "button": true,
+    // Default width of the search panel.
+    "default_width": 300,
+    // Where to dock the search panel. Can be 'left' or 'right'.
+    "dock": "left",
+  },
   "outline_panel": {
     // Whether to show the outline panel button in the status bar
     "button": true,

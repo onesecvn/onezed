@@ -1749,6 +1749,8 @@ impl SearchableItem for Editor {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // A find bar search replaces the search panel's highlights.
+        self.clear_background_highlights(HighlightKey::SearchPanelMatches, cx);
         let existing_range = self
             .background_highlights
             .get(&HighlightKey::BufferSearchHighlights)

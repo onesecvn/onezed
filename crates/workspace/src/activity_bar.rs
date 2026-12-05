@@ -2,7 +2,6 @@
 //! bar in VS Code. Adapted from Wu (https://github.com/dstrml/wu), GPL-3.0-or-later.
 
 use crate::dock::{Dock, DockPosition, PanelHandle};
-use crate::pane::DeploySearch;
 use crate::status_bar::PanelButtonSetting;
 use crate::{ActivityBarSettings, Workspace};
 use db::kvp::KeyValueStore;
@@ -25,16 +24,13 @@ const ICON_SIZE: Rems = rems(1.25);
 /// them around. Panels not listed come after, in dock order (left dock first).
 const DEFAULT_ORDER: [&str; 7] = [
     "ProjectPanel",
-    SEARCH_KEY,
+    "SearchPanel",
     "GitPanel",
     "OutlinePanel",
     "DebugPanel",
     "agent_panel",
     "CollaborationPanel",
 ];
-
-/// Zed has no search panel: this entry opens project search in the editor area.
-const SEARCH_KEY: &str = "ProjectSearch";
 
 const ORDER_KEY: &str = "activity_bar_order";
 
@@ -124,30 +120,17 @@ impl Render for DraggedActivityBarEntry {
     }
 }
 
-enum ActivityBarEntry {
-    Panel {
-        dock: Entity<Dock>,
-        panel_index: usize,
-        panel: Arc<dyn PanelHandle>,
-        icon: IconName,
-        icon_tooltip: &'static str,
-    },
-    Search,
+struct ActivityBarEntry {
+    dock: Entity<Dock>,
+    panel_index: usize,
+    panel: Arc<dyn PanelHandle>,
+    icon: IconName,
+    icon_tooltip: &'static str,
 }
 
 impl ActivityBarEntry {
     fn key(&self) -> &'static str {
-        match self {
-            ActivityBarEntry::Panel { panel, .. } => panel.panel_key(),
-            ActivityBarEntry::Search => SEARCH_KEY,
-        }
-    }
-
-    fn icon(&self) -> IconName {
-        match self {
-            ActivityBarEntry::Panel { icon, .. } => *icon,
-            ActivityBarEntry::Search => IconName::MagnifyingGlass,
-        }
+        self.panel.panel_key()
     }
 
     /// The action the button dispatches, its tooltip, whether it is shown as
@@ -158,30 +141,14 @@ impl ActivityBarEntry {
         window: &Window,
         cx: &App,
     ) -> (Box<dyn Action>, SharedString, bool, Option<FocusHandle>) {
-        match self {
-            ActivityBarEntry::Panel {
-                dock,
-                panel_index,
-                panel,
-                icon_tooltip,
-                ..
-            } => {
-                let dock = dock.read(cx);
-                let focus_handle = Some(dock.panel_button_focus_handle(window, cx));
-                if dock.is_open() && dock.active_panel_index() == Some(*panel_index) {
-                    let tooltip = format!("Close {} Dock", dock_label(dock.position()));
-                    (dock.toggle_action(), tooltip.into(), true, focus_handle)
-                } else {
-                    let action = panel.toggle_action(window, cx);
-                    (action, (*icon_tooltip).into(), false, focus_handle)
-                }
-            }
-            ActivityBarEntry::Search => (
-                DeploySearch::default().boxed_clone(),
-                "Search Project".into(),
-                false,
-                None,
-            ),
+        let dock = self.dock.read(cx);
+        let focus_handle = Some(dock.panel_button_focus_handle(window, cx));
+        if dock.is_open() && dock.active_panel_index() == Some(self.panel_index) {
+            let tooltip = format!("Close {} Dock", dock_label(dock.position()));
+            (dock.toggle_action(), tooltip.into(), true, focus_handle)
+        } else {
+            let action = self.panel.toggle_action(window, cx);
+            (action, self.icon_tooltip.into(), false, focus_handle)
         }
     }
 }
@@ -319,7 +286,7 @@ impl ActivityBar {
     }
 
     fn entries(&self, window: &Window, cx: &App) -> Vec<ActivityBarEntry> {
-        let mut entries = vec![ActivityBarEntry::Search];
+        let mut entries = Vec::new();
         for dock in [&self.left_dock, &self.right_dock] {
             for (panel_index, panel) in dock.read(cx).panels().enumerate() {
                 let Some(icon) = panel.icon(window, cx) else {
@@ -328,7 +295,7 @@ impl ActivityBar {
                 let Some(icon_tooltip) = panel.icon_tooltip(window, cx) else {
                     continue;
                 };
-                entries.push(ActivityBarEntry::Panel {
+                entries.push(ActivityBarEntry {
                     dock: dock.clone(),
                     panel_index,
                     panel: panel.clone(),
@@ -467,14 +434,12 @@ impl ActivityBar {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let key = entry.key();
-        let icon = entry.icon();
+        let icon = entry.icon;
         let (action, tooltip, is_active, focus_handle) = entry.button_state(window, cx);
-        let badge_count = match &entry {
-            ActivityBarEntry::Panel { panel, .. } => panel
-                .icon_label(window, cx)
-                .and_then(|label| label.parse::<usize>().ok()),
-            ActivityBarEntry::Search => None,
-        };
+        let badge_count = entry
+            .panel
+            .icon_label(window, cx)
+            .and_then(|label| label.parse::<usize>().ok());
 
         let button = move |is_menu_open: bool| {
             // Include the active state in the element id so the cached tooltip is
@@ -544,27 +509,20 @@ impl ActivityBar {
                 .unwrap_or_default()
         };
         let (menu_anchor, menu_attach) = menu_anchors(true, cx);
-        let menu = right_click_menu(SharedString::from(format!("activity-bar-{key}")));
-        let menu = match entry {
-            ActivityBarEntry::Panel { dock, panel, .. } => {
-                let workspace = self.workspace.clone();
-                menu.menu(move |window, cx| {
-                    panel_context_menu(
-                        panel.clone(),
-                        dock.clone(),
-                        workspace.clone(),
-                        toggles(window, cx),
-                        window,
-                        cx,
-                    )
-                })
-            }
-            ActivityBarEntry::Search => menu.menu(move |window, cx| {
-                let toggles = toggles(window, cx);
-                ContextMenu::build(window, cx, |menu, _, _| add_button_toggles(menu, toggles))
-            }),
-        };
-        menu.anchor(menu_anchor)
+        let ActivityBarEntry { dock, panel, .. } = entry;
+        let workspace = self.workspace.clone();
+        right_click_menu(SharedString::from(format!("activity-bar-{key}")))
+            .menu(move |window, cx| {
+                panel_context_menu(
+                    panel.clone(),
+                    dock.clone(),
+                    workspace.clone(),
+                    toggles(window, cx),
+                    window,
+                    cx,
+                )
+            })
+            .anchor(menu_anchor)
             .attach(menu_attach)
             .trigger(move |is_menu_open, _window, _cx| draggable(is_menu_open))
             .into_any_element()
@@ -806,7 +764,7 @@ mod tests {
 
         assert_eq!(
             keys(cx),
-            vec!["ProjectPanel", SEARCH_KEY, "OutlinePanel"],
+            vec!["ProjectPanel", "OutlinePanel"],
             "entries follow the default order"
         );
         assert!(!left_dock_state(cx).0);
@@ -829,13 +787,13 @@ mod tests {
         cx.run_until_parked();
         assert_eq!(
             keys(cx),
-            vec!["OutlinePanel", "ProjectPanel", SEARCH_KEY],
+            vec!["OutlinePanel", "ProjectPanel"],
             "a dropped entry takes the slot of the entry it was dropped on"
         );
         let stored = cx.update(|_, cx| KeyValueStore::global(cx).read_kvp(ORDER_KEY).unwrap());
         assert_eq!(
             stored.as_deref(),
-            Some(r#"["OutlinePanel","ProjectPanel","ProjectSearch"]"#)
+            Some(r#"["OutlinePanel","ProjectPanel"]"#)
         );
     }
 
@@ -876,7 +834,7 @@ mod tests {
         assert_eq!(
             state(cx),
             (
-                vec!["ProjectPanel", SEARCH_KEY, "OutlinePanel"],
+                vec!["ProjectPanel", "OutlinePanel"],
                 vec![("ProjectPanel", true)]
             ),
             "only panels with a button setting can be toggled"
@@ -892,10 +850,7 @@ mod tests {
         cx.run_until_parked();
         assert_eq!(
             state(cx),
-            (
-                vec![SEARCH_KEY, "OutlinePanel"],
-                vec![("ProjectPanel", false)]
-            ),
+            (vec!["OutlinePanel"], vec![("ProjectPanel", false)]),
             "a hidden button leaves the bar but stays in the menu, unchecked"
         );
 
