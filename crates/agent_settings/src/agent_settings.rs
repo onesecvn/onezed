@@ -2024,12 +2024,22 @@ mod tests {
         assert_eq!(permissions.default, ToolPermissionMode::Deny);
     }
 
+    /// OneZed docks every panel on the left; these tests are written against Zed's agentic defaults.
+    fn use_agentic_default_layout(cx: &mut gpui::App) {
+        SettingsStore::update_global(cx, |store, cx| {
+            store.update_default_settings(cx, |defaults| {
+                PanelLayout::AGENT.write_to(defaults);
+            });
+        });
+    }
+
     #[gpui::test]
     fn test_get_layout(cx: &mut gpui::App) {
         let store = SettingsStore::test(cx);
         cx.set_global(store);
         project::DisableAiSettings::register(cx);
         AgentSettings::register(cx);
+        use_agentic_default_layout(cx);
 
         // Should be Agent with an empty user layout (user hasn't customized).
         let layout = AgentSettings::get_layout(cx);
@@ -2162,6 +2172,7 @@ mod tests {
             cx.set_global(store);
             project::DisableAiSettings::register(cx);
             AgentSettings::register(cx);
+            use_agentic_default_layout(cx);
 
             // User has agent=left (matches preset) and project_panel=left (does not)
             SettingsStore::update_global(cx, |store, cx| {
