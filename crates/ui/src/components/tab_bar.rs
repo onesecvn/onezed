@@ -105,12 +105,10 @@ impl RenderOnce for TabBar {
                         .flex_none()
                         .gap(DynamicSpacing::Base04.rems(cx))
                         .px(DynamicSpacing::Base06.rems(cx))
-                        .border_b_1()
-                        .border_r_1()
-                        .border_color(cx.theme().colors().border)
                         .children(self.start_children),
                 )
             })
+            // No hairlines: the tabs are chips sitting on the bar.
             .child(
                 div()
                     .relative()
@@ -118,18 +116,12 @@ impl RenderOnce for TabBar {
                     .h_full()
                     .overflow_x_hidden()
                     .child(
-                        div()
-                            .absolute()
-                            .top_0()
-                            .left_0()
-                            .size_full()
-                            .border_b_1()
-                            .border_color(cx.theme().colors().border),
-                    )
-                    .child(
                         h_flex()
                             .id("tabs")
                             .flex_grow_1()
+                            .h_full()
+                            .gap(DynamicSpacing::Base04.px(cx))
+                            .px(DynamicSpacing::Base04.px(cx))
                             .overflow_x_scroll()
                             .when_some(self.scroll_handle, |cx, scroll_handle| {
                                 cx.track_scroll(&scroll_handle)
@@ -143,9 +135,6 @@ impl RenderOnce for TabBar {
                         .flex_none()
                         .gap(DynamicSpacing::Base04.rems(cx))
                         .px(DynamicSpacing::Base06.rems(cx))
-                        .border_color(cx.theme().colors().border)
-                        .border_b_1()
-                        .border_l_1()
                         .children(self.end_children),
                 )
             })
